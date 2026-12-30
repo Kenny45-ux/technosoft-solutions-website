@@ -1,11 +1,17 @@
 <?php
-// tickets.php — GET /api/tickets.php  → list tickets
+// tickets.php — GET /api/tickets.php  → the logged-in customer's tickets
 //              POST /api/tickets.php → create a ticket
+//
+// The customer comes from the login session; any customer_id in the request is
+// ignored. Staff (agent/admin) see all tickets, or filter with ?customer_id=1.
 //
 // Uses prepared statements throughout — never concatenate user input into SQL.
 
 require "cors.php";
 require "db.php";
+require "auth.php";
+
+$user = requireLogin($pdo);
 
 $method = $_SERVER['REQUEST_METHOD'];
 
@@ -19,7 +25,10 @@ if ($method === 'GET') {
         JOIN support_ticket_statuses s ON s.id = t.status_id
     ";
     $params = [];
-    if (!empty($_GET['customer_id'])) {
+    if (!isStaff($user)) {
+        $sql .= " WHERE t.customer_id = ?";
+        $params[] = $user['id'];
+    } elseif (!empty($_GET['customer_id'])) {
         $sql .= " WHERE t.customer_id = ?";
         $params[] = $_GET['customer_id'];
     }
@@ -32,10 +41,14 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
-    $data = json_decode(file_get_contents("php://input"), true);
+    $data = readJsonBody();
+    $subject = textField($data, 'subject');
+    $description = textField($data, 'description');
+    $category = textField($data, 'category');
+    $priority = textField($data, 'priority');
 
     // Basic validation — expand this with real checks before going live.
-    if (empty($data['subject']) || empty($data['description']) || empty($data['customer_id'])) {
+    if ($subject === '' || $description === '') {
         http_response_code(400);
         echo json_encode(["error" => "Missing required fields"]);
         exit();
@@ -44,11 +57,11 @@ if ($method === 'POST') {
     try {
         // Case-insensitive lookups so "IT Support" / "it support" / "It Support" all match.
         $catStmt = $pdo->prepare("SELECT id FROM support_ticket_categories WHERE LOWER(name) = LOWER(?)");
-        $catStmt->execute([$data['category']]);
+        $catStmt->execute([$category]);
         $categoryId = $catStmt->fetchColumn();
 
         $prioStmt = $pdo->prepare("SELECT id FROM support_ticket_priorities WHERE LOWER(name) = LOWER(?)");
-        $prioStmt->execute([$data['priority']]);
+        $prioStmt->execute([$priority]);
         $priorityId = $prioStmt->fetchColumn();
 
         $statusStmt = $pdo->query("SELECT id, name FROM support_ticket_statuses WHERE LOWER(name) = 'open' LIMIT 1");
@@ -58,12 +71,12 @@ if ($method === 'POST') {
         // throw an uncaught PDOException (which prints raw HTML, not JSON).
         if ($categoryId === false) {
             http_response_code(400);
-            echo json_encode(["error" => "Unknown ticket category: \"{$data['category']}\". Check it matches a row in support_ticket_categories."]);
+            echo json_encode(["error" => "Unknown ticket category: \"{$category}\". Check it matches a row in support_ticket_categories."]);
             exit();
         }
         if ($priorityId === false) {
             http_response_code(400);
-            echo json_encode(["error" => "Unknown ticket priority: \"{$data['priority']}\". Check it matches a row in support_ticket_priorities."]);
+            echo json_encode(["error" => "Unknown ticket priority: \"{$priority}\". Check it matches a row in support_ticket_priorities."]);
             exit();
         }
         if (!$openStatus) {
@@ -79,8 +92,8 @@ if ($method === 'POST') {
             VALUES (?, ?, ?, ?, ?, ?, ?)
         ");
         $insert->execute([
-            $ticketNumber, $data['customer_id'], $categoryId, $priorityId, $openStatus['id'],
-            $data['subject'], $data['description'],
+            $ticketNumber, $user['id'], $categoryId, $priorityId, $openStatus['id'],
+            $subject, $description,
         ]);
 
         echo json_encode([
@@ -90,9 +103,8 @@ if ($method === 'POST') {
         ]);
         exit();
     } catch (PDOException $e) {
-        http_response_code(500);
-        echo json_encode(["error" => "Database error: " . $e->getMessage()]);
-        exit();
+        error_log("Ticket failed: " . $e->getMessage()); // details stay in the server log
+        sendError(500, "Couldn't submit your ticket. Please try again.");
     }
 }
 

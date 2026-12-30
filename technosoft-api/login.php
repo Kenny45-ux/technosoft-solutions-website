@@ -10,6 +10,7 @@
 
 require "cors.php";
 require "db.php";
+require "auth.php";
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -35,7 +36,7 @@ if (!$user || !password_verify($data['password'], $user['password_hash'])) {
     exit();
 }
 
-session_start();
+startSession();
 session_regenerate_id(true); // prevent session fixation
 $_SESSION['user_id'] = $user['id'];
 $_SESSION['role'] = $user['role'];

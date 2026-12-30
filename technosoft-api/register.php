@@ -7,6 +7,7 @@
 
 require "cors.php";
 require "db.php";
+require "auth.php";
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -59,7 +60,7 @@ $insert->execute([
 
 $newUserId = $pdo->lastInsertId();
 
-session_start();
+startSession();
 session_regenerate_id(true);
 $_SESSION['user_id'] = $newUserId;
 $_SESSION['role'] = 'customer';

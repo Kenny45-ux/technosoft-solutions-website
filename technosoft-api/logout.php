@@ -2,8 +2,9 @@
 // logout.php — POST /api/logout.php → destroy the server-side session
 
 require "cors.php";
+require "auth.php";
 
-session_start();
+startSession();
 $_SESSION = [];
 session_destroy();
 
