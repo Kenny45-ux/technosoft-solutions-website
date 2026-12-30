@@ -3,6 +3,7 @@ import { motion, AnimatePresence, useInView } from "framer-motion";
 import { Phone, Mail, ArrowRight, ArrowLeft as ArrowLeftIcon, Star, ShoppingBag, Ticket, Code2, Network, Shield, Share2, Headset, Wrench, Menu, X, Cloud, TrendingUp } from "lucide-react";
 import { products, formatK } from "../data/products";
 import { getStoredUser, storeUser, clearStoredUser } from "../utils/auth";
+import { apiFetch, IS_DEMO } from "../api";
 
 // ── Theme: black & blue, matching the Technosoft logo ───────────────
 const theme = {
@@ -20,9 +21,6 @@ const theme = {
 const FONT = "Arial, Helvetica, 'Segoe UI', sans-serif";
 const LOGO_PATH = "/images/technosoft-logo.png";
 
-// Backend API base — the PHP endpoints living in /technosoft-api on your XAMPP htdocs.
-// Change this to your real domain once deployed (e.g. "https://technosoft.co.zm/api").
-const API_BASE = "http://localhost/technosoft-api";
 
 const services = [
   { icon: Code2, title: "Web Development", blurb: "Custom websites and web applications built for your business.", heroIcon: "code", heroImage: "/images/services/service-web-development.jpg",
@@ -235,9 +233,10 @@ const TICKET_CATEGORIES = ["Technical Support", "Hardware", "Software", "Network
 const TICKET_PRIORITIES = ["Low", "Medium", "High", "Critical"];
 
 function DemoBanner() {
+  if (!IS_DEMO) return null;
   return (
     <div style={{ background: "#E6F0FA", border: "1px solid #9CC3E8", borderRadius: 8, padding: "10px 16px", fontSize: 12, color: "#0B3D66", marginBottom: 24 }}>
-      ✓ Connected — tickets you create here are saved to the Technosoft database. Replying to a ticket and file attachments aren't wired up yet (no backend endpoint for those exists yet), so those stay disabled for now.
+      Demo: tickets you create here stay in this browser tab and are not sent to anyone.
     </div>
   );
 }
@@ -254,7 +253,7 @@ function StatusBadge({ status }) {
   return <span style={{ background: c.bg, color: c.text, fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 20, textTransform: "uppercase", letterSpacing: 0.3 }}>{status}</span>;
 }
 
-function SupportCenter({ onBack, user, onGoToLogin }) {
+function SupportCenter({ onBack, user, onGoToLogin, onSessionExpired }) {
   const [view, setView] = useState("center"); // center | create | confirm | list | detail
   const [lastTicket, setLastTicket] = useState(null);
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -282,7 +281,8 @@ function SupportCenter({ onBack, user, onGoToLogin }) {
     setLoadingTickets(true);
     setTicketsError("");
     try {
-      const res = await fetch(`${API_BASE}/tickets.php?customer_id=${user.id}`);
+      const res = await apiFetch("/tickets.php");
+      if (res.status === 401) { onSessionExpired(); return; }
       if (!res.ok) throw new Error("Request failed");
       const data = await res.json();
       setTickets(data);
@@ -304,7 +304,7 @@ function SupportCenter({ onBack, user, onGoToLogin }) {
   const fetchMessages = async (ticketId) => {
     setLoadingMessages(true);
     try {
-      const res = await fetch(`${API_BASE}/messages.php?ticket_id=${ticketId}`);
+      const res = await apiFetch(`/messages.php?ticket_id=${ticketId}`);
       if (!res.ok) throw new Error("Request failed");
       const data = await res.json();
       setMessages(data);
@@ -323,13 +323,11 @@ function SupportCenter({ onBack, user, onGoToLogin }) {
     if (!replyText.trim() || !selectedTicket) return;
     setSendingReply(true);
     try {
-      const res = await fetch(`${API_BASE}/messages.php`, {
+      const res = await apiFetch(`/messages.php`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ticket_id: selectedTicket.id,
-          sender_type: "customer",
-          sender_name: user?.name || "Customer",
           message: replyText.trim(),
         }),
       });
@@ -351,17 +349,17 @@ function SupportCenter({ onBack, user, onGoToLogin }) {
     setSubmitting(true);
     setSubmitError("");
     try {
-      const res = await fetch(`${API_BASE}/tickets.php`, {
+      const res = await apiFetch(`/tickets.php`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          customer_id: user.id,
           category: form.category,
           priority: form.priority,
           subject: form.subject,
           description: form.description,
         }),
       });
+      if (res.status === 401) onSessionExpired();
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         throw new Error(errBody.error || "Failed to submit ticket");
@@ -456,7 +454,7 @@ function SupportCenter({ onBack, user, onGoToLogin }) {
         <div style={{ marginTop: 12 }}>
           <label style={{ fontSize: 13, color: theme.gray, display: "block", marginBottom: 6 }}>Attachments</label>
           <input type="file" disabled style={{ fontSize: 13 }} />
-          <div style={{ fontSize: 11, color: theme.gray, marginTop: 4 }}>File upload requires a backend attachments endpoint — not built yet, so this stays disabled.</div>
+          <div style={{ fontSize: 11, color: theme.gray, marginTop: 4 }}>File attachments aren't available yet.</div>
         </div>
         {submitError && (
           <div style={{ marginTop: 14, background: "#FEECEC", border: "1px solid #F5A3A3", borderRadius: 8, padding: "10px 14px", fontSize: 13, color: "#8A1F1F" }}>{submitError}</div>
@@ -594,7 +592,9 @@ const AUTH_BG_PATH = "/images/auth-bg.jpg";
 
 function AuthPage({ mode, onBack, onSwitchMode, onAuthSuccess }) {
   const isLogin = mode === "login";
-  const [form, setForm] = useState({ name: "", email: "", password: "", confirmPassword: "" });
+  const [form, setForm] = useState(IS_DEMO
+    ? { name: "Demo Customer", email: "customer@example.com", password: "demo-only", confirmPassword: "demo-only" }
+    : { name: "", email: "", password: "", confirmPassword: "" });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const handleChange = (field) => (e) => setForm({ ...form, [field]: e.target.value });
@@ -613,7 +613,7 @@ function AuthPage({ mode, onBack, onSwitchMode, onAuthSuccess }) {
         ? { email: form.email, password: form.password }
         : { name: form.name, email: form.email, password: form.password };
 
-      const res = await fetch(`${API_BASE}/${endpoint}`, {
+      const res = await apiFetch(`/${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include", // required so the session cookie from login.php is stored — the admin panel depends on this
@@ -666,12 +666,12 @@ function AuthPage({ mode, onBack, onSwitchMode, onAuthSuccess }) {
         )}
 
         {!isLogin && (
-          <input placeholder="Full name" value={form.name} onChange={handleChange("name")} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
+          <input placeholder="Full name" value={form.name} readOnly={IS_DEMO} onChange={handleChange("name")} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
         )}
-        <input placeholder="Email address" value={form.email} onChange={handleChange("email")} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
-        <input type="password" placeholder="Password" value={form.password} onChange={handleChange("password")} onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
+        <input placeholder="Email address" value={form.email} readOnly={IS_DEMO} onChange={handleChange("email")} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
+        <input type="password" placeholder="Password" value={form.password} readOnly={IS_DEMO} onChange={handleChange("password")} onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
         {!isLogin && (
-          <input type="password" placeholder="Confirm password" value={form.confirmPassword} onChange={handleChange("confirmPassword")} onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
+          <input type="password" placeholder="Confirm password" value={form.confirmPassword} readOnly={IS_DEMO} onChange={handleChange("confirmPassword")} onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }} style={{ width: "100%", padding: 12, marginBottom: 10, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box", fontSize: 14 }} />
         )}
 
         <button
@@ -849,7 +849,7 @@ function AboutAccordion() {
   );
 }
 
-export default function TechnosoftHome({ onNavigate, initialRequestService, initialHomePage, onAdminLogin }) {
+export default function TechnosoftHome({ onNavigate, initialRequestService, initialHomePage, onAdminLogin, onLoggedIn }) {
   const [page, setPage] = useState("home"); // home | request | service-detail
   const [user, setUser] = useState(() => getStoredUser());
   const [selectedService, setSelectedService] = useState("");
@@ -904,13 +904,18 @@ export default function TechnosoftHome({ onNavigate, initialRequestService, init
       onAdminLogin();
       return;
     }
+    // Came here from checkout: go back to it.
+    if (initialHomePage === "login" && onLoggedIn) {
+      onLoggedIn();
+      return;
+    }
     setPage("home");
     window.scrollTo(0, 0);
   };
   const handleLogout = () => {
     setUser(null);
     clearStoredUser();
-    fetch(`${API_BASE}/logout.php`, { method: "POST", credentials: "include" }).catch(() => {});
+    apiFetch(`/logout.php`, { method: "POST", credentials: "include" }).catch(() => {});
   };
 
   if (page === "service-detail" && viewingService) {
@@ -970,7 +975,7 @@ export default function TechnosoftHome({ onNavigate, initialRequestService, init
             <img src={LOGO_PATH} alt="Technosoft logo" style={{ height: 44, cursor: "pointer" }} onClick={() => setPage("home")} />
           </div>
         </header>
-        <SupportCenter onBack={() => setPage("home")} user={user} onGoToLogin={() => setPage("login")} />
+        <SupportCenter onBack={() => setPage("home")} user={user} onGoToLogin={() => setPage("login")} onSessionExpired={handleLogout} />
       </div>
     );
   }
@@ -1022,7 +1027,7 @@ export default function TechnosoftHome({ onNavigate, initialRequestService, init
       {/* ── Top bar ──────────────────────────────────────────── */}
       <div style={{ background: "#fff", color: theme.gray, padding: "8px 24px", borderBottom: `1px solid ${theme.line}` }}>
         <div className="tf-topbar" style={{ maxWidth: 1320, margin: "0 auto", display: "flex", justifyContent: "flex-end", gap: 28, fontSize: 13 }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}><Phone size={14} color={theme.blue} /> +260 XXX XXX XXX</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 6 }}><Phone size={14} color={theme.blue} /> {CONTACT.cell}</span>
           <span style={{ display: "flex", alignItems: "center", gap: 6 }}><Mail size={14} color={theme.blue} /> info@technosoft.co.zm</span>
           <a href="#" onClick={(e) => { e.preventDefault(); setPage("support"); window.scrollTo(0, 0); }} style={{ display: "flex", alignItems: "center", gap: 6, color: theme.blue, textDecoration: "none", fontWeight: 600, borderLeft: `1px solid ${theme.line}`, paddingLeft: 20 }}>
             <Ticket size={14} /> Support Ticket

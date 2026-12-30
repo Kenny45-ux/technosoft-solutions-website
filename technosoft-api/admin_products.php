@@ -85,8 +85,8 @@ if ($method === 'POST') {
         $stmt->execute([
             $data['sku'], $data['name'], $data['brand'] ?? null,
             $data['category_id'], $data['subcategory_id'] ?? null, $data['description'] ?? null,
-            $data['price'], $data['old_price'] ?? null, $data['discount_percent'] ?? 0,
-            $data['promo_start'] ?? null, $data['promo_end'] ?? null,
+            $data['price'], ($data['old_price'] ?? '') ?: null, $data['discount_percent'] ?? 0,
+            ($data['promo_start'] ?? '') ?: null, ($data['promo_end'] ?? '') ?: null,
             $data['stock_quantity'] ?? 0, $data['stock_status'] ?? 'in_stock',
             !empty($data['is_featured']) ? 1 : 0, !empty($data['is_new']) ? 1 : 0, !empty($data['is_best_seller']) ? 1 : 0,
             $data['status'] ?? 'published',
@@ -120,8 +120,8 @@ if ($method === 'PUT') {
         $stmt->execute([
             $data['sku'], $data['name'], $data['brand'] ?? null,
             $data['category_id'], $data['subcategory_id'] ?? null, $data['description'] ?? null,
-            $data['price'], $data['old_price'] ?? null, $data['discount_percent'] ?? 0,
-            $data['promo_start'] ?? null, $data['promo_end'] ?? null,
+            $data['price'], ($data['old_price'] ?? '') ?: null, $data['discount_percent'] ?? 0,
+            ($data['promo_start'] ?? '') ?: null, ($data['promo_end'] ?? '') ?: null,
             $data['stock_quantity'] ?? 0, $data['stock_status'] ?? 'in_stock',
             !empty($data['is_featured']) ? 1 : 0, !empty($data['is_new']) ? 1 : 0, !empty($data['is_best_seller']) ? 1 : 0,
             $data['status'] ?? 'published',

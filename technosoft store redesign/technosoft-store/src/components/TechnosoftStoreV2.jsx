@@ -5,14 +5,19 @@ import {
   Menu, Phone, Mail, ArrowLeft, ArrowRight, Plus, Minus, Trash2,
 } from "lucide-react";
 import { categories, formatK, CATEGORY_TO_SERVICE } from "../data/products";
-import { getStoredUser } from "../utils/auth";
+import { getStoredUser, clearStoredUser } from "../utils/auth";
+import { apiFetch, IS_DEMO } from "../api";
 
 const theme = { black: "#0A0A0A", gray: "#6B7280", line: "#E5E7EB", bg: "#FAFAFA", blue: "#037EC2", blueDark: "#025E92", blueLight: "#E6F3FA" };
 const LOGO_PATH = "/images/technosoft-logo.png";
 
-// Backend API base — the PHP endpoints living in /technosoft-api on your XAMPP htdocs.
-// Change this to your real domain once deployed (e.g. "https://technosoft.co.zm/api").
-const API_BASE = "http://localhost/technosoft-api";
+// What the customer actually pays. `price` is the list price from the database.
+const finalPrice = (p) => Math.round(p.price * (1 - (p.discount || 0) / 100));
+
+const CART_KEY = "technosoft_cart";
+function loadCart() {
+  try { return JSON.parse(sessionStorage.getItem(CART_KEY)) || []; } catch { return []; }
+}
 
 function StarRating({ rating, reviews }) {
   return (
@@ -157,7 +162,7 @@ function ProductCard({ p, onView, onAddToCart, wishlist, onToggleWishlist, compa
         <StarRating rating={p.rating} reviews={p.reviews} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
           <div>
-            <span style={{ fontSize: 16, fontWeight: 700 }}>{formatK(Math.round(p.price * (1 - p.discount / 100)))}</span>
+            <span style={{ fontSize: 16, fontWeight: 700 }}>{formatK(finalPrice(p))}</span>
             {p.discount > 0 && <span style={{ fontSize: 12, color: theme.gray, textDecoration: "line-through", marginLeft: 6 }}>{formatK(p.price)}</span>}
           </div>
         </div>
@@ -192,7 +197,7 @@ function ProductDetailPage({ product, allProducts, onBack, onAddToCart, onSelect
   if (!product) return null;
   const [added, setAdded] = useState(false);
   const [qty, setQty] = useState(1);
-  const finalPrice = Math.round(product.price * (1 - product.discount / 100));
+  const salePrice = finalPrice(product);
   const related = allProducts.filter((p) => p.category === product.category && p.id !== product.id).slice(0, 4);
   const crossSell = CATEGORY_TO_SERVICE[product.category];
 
@@ -225,7 +230,7 @@ function ProductDetailPage({ product, allProducts, onBack, onAddToCart, onSelect
           <div style={{ marginBottom: 6 }}><StarRating rating={product.rating} reviews={product.reviews} /></div>
           <h1 style={{ fontSize: 28, fontWeight: 700, margin: "8px 0 12px" }}>{product.name}</h1>
           <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 18 }}>
-            <span style={{ fontSize: 26, fontWeight: 700 }}>{formatK(finalPrice)}</span>
+            <span style={{ fontSize: 26, fontWeight: 700 }}>{formatK(salePrice)}</span>
             {product.discount > 0 && <span style={{ fontSize: 16, color: theme.gray, textDecoration: "line-through" }}>{formatK(product.price)}</span>}
           </div>
           <p style={{ fontSize: 14, color: theme.gray, lineHeight: 1.7, marginBottom: 20 }}>{product.description}</p>
@@ -308,7 +313,7 @@ function ProductDetailPage({ product, allProducts, onBack, onAddToCart, onSelect
                 <img src={p.image} alt={p.name} style={{ width: "100%", height: 150, objectFit: "cover" }} />
                 <div style={{ padding: 14 }}>
                   <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>{p.name}</div>
-                  <div style={{ fontSize: 15, fontWeight: 700 }}>{formatK(p.price)}</div>
+                  <div style={{ fontSize: 15, fontWeight: 700 }}>{formatK(finalPrice(p))}</div>
                 </div>
               </motion.div>
             ))}
@@ -341,7 +346,7 @@ function QuickViewModal({ product, onClose, onAddToCart }) {
             <div style={{ fontSize: 11, color: theme.gray, textTransform: "uppercase", marginBottom: 6 }}>{product.category}</div>
             <h3 style={{ fontSize: 20, margin: "0 0 8px" }}>{product.name}</h3>
             <StarRating rating={product.rating} reviews={product.reviews} />
-            <div style={{ fontSize: 22, fontWeight: 700, margin: "10px 0" }}>{formatK(product.price)}</div>
+            <div style={{ fontSize: 22, fontWeight: 700, margin: "10px 0" }}>{formatK(finalPrice(product))}</div>
             <p style={{ fontSize: 13, color: theme.gray, lineHeight: 1.6, marginBottom: 16 }}>{product.description}</p>
 
             {product.specs && product.specs.length > 0 && (
@@ -456,7 +461,7 @@ function ComparisonPage({ productList, onBack, onRemove }) {
           <tbody>
             {[
               ["Brand", (p) => p.brand],
-              ["Price", (p) => formatK(p.price)],
+              ["Price", (p) => formatK(finalPrice(p))],
               ["Category", (p) => p.category],
               ["Availability", (p) => (p.stock === 0 ? "Out of stock" : p.stock < 10 ? `Low stock — ${p.stock} left` : "In stock")],
               ["Rating", (p) => `${p.rating} (${p.reviews} reviews)`],
@@ -484,6 +489,13 @@ function ComparisonPage({ productList, onBack, onRemove }) {
   );
 }
 
+// Made-up details, so nobody has to type real ones into the demo.
+const DEMO_CHECKOUT = {
+  phone: "+260 970 000 000", address: "1 Sample Street, Lusaka", mobileNumber: "0970 000 000",
+  cardNumber: "4242 4242 4242 4242", cardExpiry: "12/30", cardCvv: "123", cardName: "Demo Customer",
+  bankName: "Sample Bank", bankAccountName: "Demo Customer",
+};
+
 function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder, placingOrder, orderError, placed, savedItems, onSaveForLater, onMoveToCart }) {
   const [step, setStep] = useState(1); // 1 Customer Info, 2 Delivery, 3 Payment, 4 Confirmation
   const [form, setForm] = useState({
@@ -491,7 +503,9 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
     mobileNumber: "", mobileProvider: "MTN Money",
     cardNumber: "", cardExpiry: "", cardCvv: "", cardName: "",
     bankName: "", bankAccountName: "",
+    ...(IS_DEMO && DEMO_CHECKOUT),
   });
+  const [emailSent, setEmailSent] = useState(false);
   useEffect(() => {
     if (user) setForm((f) => ({ ...f, name: f.name || user.name, email: f.email || user.email }));
   }, [user]);
@@ -578,9 +592,9 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
           {/* Step 1 — Customer Information */}
           {step === 1 && (
             <div style={{ maxWidth: 420 }}>
-              <input placeholder="Full name" value={form.name} onChange={handleChange("name")} style={{ width: "100%", padding: 10, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
-              <input placeholder="Email address" value={form.email} onChange={handleChange("email")} style={{ width: "100%", padding: 10, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
-              <input placeholder="Phone number" value={form.phone} onChange={handleChange("phone")} style={{ width: "100%", padding: 10, marginBottom: 20, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
+              <input placeholder="Full name" value={form.name} readOnly={IS_DEMO} onChange={handleChange("name")} style={{ width: "100%", padding: 10, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
+              <input placeholder="Email address" value={form.email} readOnly={IS_DEMO} onChange={handleChange("email")} style={{ width: "100%", padding: 10, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
+              <input placeholder="Phone number" value={form.phone} readOnly={IS_DEMO} onChange={handleChange("phone")} style={{ width: "100%", padding: 10, marginBottom: 20, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
               <button
                 disabled={!form.name || !form.phone}
                 onClick={() => setStep(2)}
@@ -630,7 +644,7 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
                 </div>
               )}
 
-              <input placeholder="Delivery address" value={form.address} onChange={handleChange("address")} style={{ width: "100%", maxWidth: 420, padding: 10, marginBottom: 20, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
+              <input placeholder="Delivery address" value={form.address} readOnly={IS_DEMO} onChange={handleChange("address")} style={{ width: "100%", maxWidth: 420, padding: 10, marginBottom: 20, border: `1px solid ${theme.line}`, borderRadius: 6, boxSizing: "border-box" }} />
               <div style={{ display: "flex", gap: 10 }}>
                 <button onClick={() => setStep(1)} style={{ background: "none", border: `1px solid ${theme.line}`, borderRadius: 6, padding: "12px 24px", fontWeight: 600, cursor: "pointer" }}>Back</button>
                 <button
@@ -667,18 +681,18 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
                       </label>
                     ))}
                   </div>
-                  <input placeholder="Mobile money number" value={form.mobileNumber} onChange={handleChange("mobileNumber")} style={{ width: "100%", padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
+                  <input placeholder="Mobile money number" value={form.mobileNumber} readOnly={IS_DEMO} onChange={handleChange("mobileNumber")} style={{ width: "100%", padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
                   <p style={{ fontSize: 11, color: theme.gray, margin: "6px 0 0" }}>You'll receive a prompt on this number to approve payment.</p>
                 </div>
               )}
 
               {form.payment === "Card" && (
                 <div style={{ background: theme.bg, borderRadius: 8, padding: 12, marginTop: 8, marginBottom: 14 }}>
-                  <input placeholder="Name on card" value={form.cardName} onChange={handleChange("cardName")} style={{ width: "100%", padding: 8, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
-                  <input placeholder="Card number" value={form.cardNumber} onChange={handleChange("cardNumber")} inputMode="numeric" style={{ width: "100%", padding: 8, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
+                  <input placeholder="Name on card" value={form.cardName} readOnly={IS_DEMO} onChange={handleChange("cardName")} style={{ width: "100%", padding: 8, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
+                  <input placeholder="Card number" value={form.cardNumber} readOnly={IS_DEMO} onChange={handleChange("cardNumber")} inputMode="numeric" style={{ width: "100%", padding: 8, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
                   <div style={{ display: "flex", gap: 8 }}>
-                    <input placeholder="MM/YY" value={form.cardExpiry} onChange={handleChange("cardExpiry")} style={{ flex: 1, padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
-                    <input placeholder="CVV" value={form.cardCvv} onChange={handleChange("cardCvv")} inputMode="numeric" style={{ flex: 1, padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
+                    <input placeholder="MM/YY" value={form.cardExpiry} readOnly={IS_DEMO} onChange={handleChange("cardExpiry")} style={{ flex: 1, padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
+                    <input placeholder="CVV" value={form.cardCvv} readOnly={IS_DEMO} onChange={handleChange("cardCvv")} inputMode="numeric" style={{ flex: 1, padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
                   </div>
                   <p style={{ fontSize: 11, color: theme.gray, margin: "6px 0 0" }}>⚠ Placeholder only — no real card gateway is connected yet. See the payment gateway setup notes.</p>
                 </div>
@@ -686,8 +700,8 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
 
               {form.payment === "Bank Transfer" && (
                 <div style={{ background: theme.bg, borderRadius: 8, padding: 12, marginTop: 8, marginBottom: 14 }}>
-                  <input placeholder="Your bank name" value={form.bankName} onChange={handleChange("bankName")} style={{ width: "100%", padding: 8, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
-                  <input placeholder="Account holder name" value={form.bankAccountName} onChange={handleChange("bankAccountName")} style={{ width: "100%", padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
+                  <input placeholder="Your bank name" value={form.bankName} readOnly={IS_DEMO} onChange={handleChange("bankName")} style={{ width: "100%", padding: 8, marginBottom: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
+                  <input placeholder="Account holder name" value={form.bankAccountName} readOnly={IS_DEMO} onChange={handleChange("bankAccountName")} style={{ width: "100%", padding: 8, border: `1px solid ${theme.line}`, borderRadius: 6, fontSize: 13, boxSizing: "border-box" }} />
                   <p style={{ fontSize: 11, color: theme.gray, margin: "6px 0 0" }}>Technosoft's bank details and a payment reference will be sent to you after placing the order.</p>
                 </div>
               )}
@@ -716,6 +730,7 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
                     try {
                       const order = await onPlaceOrder(form);
                       setTrackingNumber(order.tracking_number);
+                      setEmailSent(!!order.email_sent);
                       sendOrderConfirmationEmail(form, order.tracking_number, cart, total);
                       setStep(4);
                     } catch {
@@ -739,7 +754,7 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
                 <div style={{ fontSize: 11, color: theme.gray, textTransform: "uppercase", letterSpacing: 0.5 }}>Tracking Number</div>
                 <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: 1 }}>{trackingNumber}</div>
               </div>
-              <p style={{ color: theme.gray, fontSize: 14 }}>We'll contact you shortly to confirm delivery and payment.{form.email ? " A confirmation has been sent to your email." : ""}</p>
+              <p style={{ color: theme.gray, fontSize: 14 }}>{IS_DEMO ? "This is a demo order, so nothing will be charged or delivered." : "We'll contact you shortly to confirm delivery and payment."}{emailSent ? " A confirmation has been sent to your email." : ""}</p>
               <button onClick={onBack} style={{ marginTop: 20, background: theme.blue, color: "#fff", border: "none", borderRadius: 6, padding: "10px 22px", fontWeight: 600, cursor: "pointer" }}>Back to store</button>
             </div>
           )}
@@ -749,21 +764,21 @@ function CheckoutPage({ cart, user, onBack, onUpdateQty, onRemove, onPlaceOrder,
   );
 }
 
-function TechnosoftStoreV2Inner({ onBackHome, initialCategory, onRequestService, onGoToSupport, onGoToLogin }) {
+function TechnosoftStoreV2Inner({ onBackHome, initialCategory, initialView, onRequestService, onGoToSupport, onGoToLogin }) {
   const [savedItems, setSavedItems] = useState([]);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const [view, setView] = useState("store"); // store | detail | checkout
+  const [view, setView] = useState(initialView || "store"); // store | detail | checkout
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
-  const [user] = useState(() => getStoredUser());
+  const [user, setUser] = useState(() => getStoredUser());
   const [activeCategory, setActiveCategory] = useState(initialCategory || "All");
   const [searchTerm, setSearchTerm] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [sortBy, setSortBy] = useState("popularity");
   const [maxPrice, setMaxPrice] = useState(3000);
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(loadCart);
   const [wishlist, setWishlist] = useState([]);
   const [compareList, setCompareList] = useState([]);
   const [quickViewProduct, setQuickViewProduct] = useState(null);
@@ -773,13 +788,18 @@ function TechnosoftStoreV2Inner({ onBackHome, initialCategory, onRequestService,
   const [orderError, setOrderError] = useState("");
   const [lastOrder, setLastOrder] = useState(null);
 
+  // Keeps the cart when the customer leaves the store to log in.
+  useEffect(() => {
+    try { sessionStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch { /* cart stays in memory */ }
+  }, [cart]);
+
   // Loads the live product catalog from the database.
   useEffect(() => {
     const loadProducts = async () => {
       setLoading(true);
       setProductsError("");
       try {
-        const res = await fetch(`${API_BASE}/products.php`);
+        const res = await apiFetch(`/products.php`);
         if (!res.ok) throw new Error("Request failed");
         const data = await res.json();
         // PDO returns DECIMAL columns as strings and TINYINT as 0/1 — normalize to the
@@ -813,20 +833,25 @@ function TechnosoftStoreV2Inner({ onBackHome, initialCategory, onRequestService,
     setPlacingOrder(true);
     setOrderError("");
     try {
-      const res = await fetch(`${API_BASE}/orders.php`, {
+      const res = await apiFetch(`/orders.php`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          customer_id: user?.id ?? null,
-          name: form.name,
-          email: form.email,
-          phone: form.phone,
           address: form.address,
           payment: form.payment,
-          items: cart.map((i) => ({ id: i.id, name: i.name, price: i.price, qty: i.qty })),
+          // The server looks up the prices itself; the total only lets it warn us if they changed.
+          items: cart.map((i) => ({ id: i.id, qty: i.qty })),
+          expected_total: cart.reduce((s, i) => s + i.price * i.qty, 0) + 100,
         }),
       });
       const data = await res.json();
+      if (res.status === 401) { // login expired: ask again, the cart is kept
+        clearStoredUser();
+        setUser(null);
+      }
+      if (res.status === 409 && data.prices) {
+        setCart((prev) => prev.map((i) => ({ ...i, price: data.prices[i.id] ?? i.price })));
+      }
       if (!res.ok) throw new Error(data.error || "Failed to place order");
       setLastOrder(data);
       setOrderPlaced(true);
@@ -856,10 +881,10 @@ function TechnosoftStoreV2Inner({ onBackHome, initialCategory, onRequestService,
         const term = searchTerm.toLowerCase();
         return p.name.toLowerCase().includes(term) || p.category.toLowerCase().includes(term) || (p.description || "").toLowerCase().includes(term);
       })
-      .filter((p) => p.price <= maxPrice);
+      .filter((p) => finalPrice(p) <= maxPrice);
 
-    if (sortBy === "price-low") list = [...list].sort((a, b) => a.price - b.price);
-    else if (sortBy === "price-high") list = [...list].sort((a, b) => b.price - a.price);
+    if (sortBy === "price-low") list = [...list].sort((a, b) => finalPrice(a) - finalPrice(b));
+    else if (sortBy === "price-high") list = [...list].sort((a, b) => finalPrice(b) - finalPrice(a));
     else if (sortBy === "newest") list = [...list].sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
     else list = [...list].sort((a, b) => b.reviews - a.reviews); // popularity
 
@@ -872,7 +897,8 @@ function TechnosoftStoreV2Inner({ onBackHome, initialCategory, onRequestService,
     setCart((prev) => {
       const existing = prev.find((i) => i.id === product.id);
       if (existing) return prev.map((i) => (i.id === product.id ? { ...i, qty: i.qty + qty } : i));
-      return [...prev, { ...product, qty }];
+      // Store the sale price so the cart, checkout and order all charge what was shown.
+      return [...prev, { ...product, price: finalPrice(product), discount: 0, qty }];
     });
   };
 

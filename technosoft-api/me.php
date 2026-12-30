@@ -7,8 +7,9 @@
 
 require "cors.php";
 require "db.php";
+require "auth.php";
 
-session_start();
+startSession();
 
 if (empty($_SESSION['user_id'])) {
     http_response_code(401);

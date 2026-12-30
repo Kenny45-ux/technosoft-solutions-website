@@ -3,9 +3,9 @@ import {
   LayoutDashboard, Package, ShoppingCart, Ticket, FileText, Users, Settings, LogOut,
   Menu, X, Plus, Pencil, Trash2, Star, Upload, ArrowLeft, Search,
 } from "lucide-react";
+import { apiFetch } from "../api";
 
 const theme = { black: "#0A0A0A", gray: "#6B7280", line: "#E5E7EB", bg: "#FAFAFA", blue: "#037EC2", blueDark: "#025E92", blueLight: "#E6F3FA" };
-const API_BASE = "http://localhost/technosoft-api";
 const FONT = "Arial, Helvetica, 'Segoe UI', sans-serif";
 
 const STOCK_LABELS = { in_stock: "In Stock", low_stock: "Low Stock", out_of_stock: "Out of Stock", available_on_request: "Available on Request" };
@@ -37,7 +37,7 @@ function DashboardView() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API_BASE}/admin_stats.php`, { credentials: "include" })
+    apiFetch(`/admin_stats.php`, { credentials: "include" })
       .then((res) => { if (!res.ok) throw new Error("Request failed"); return res.json(); })
       .then(setStats)
       .catch(() => setError("Couldn't load dashboard stats. Confirm the backend is running."));
@@ -88,7 +88,7 @@ function ProductsListView({ onEdit, onAddNew }) {
 
   const load = () => {
     setLoading(true);
-    fetch(`${API_BASE}/admin_products.php`, { credentials: "include" })
+    apiFetch(`/admin_products.php`, { credentials: "include" })
       .then((res) => { if (!res.ok) throw new Error("Request failed"); return res.json(); })
       .then((data) => { setProducts(data); setError(""); })
       .catch(() => setError("Couldn't load products. Confirm the backend is running."))
@@ -99,7 +99,7 @@ function ProductsListView({ onEdit, onAddNew }) {
   const handleDelete = async (p) => {
     if (!window.confirm(`Delete "${p.name}"? This can't be undone.`)) return;
     try {
-      const res = await fetch(`${API_BASE}/admin_products.php?id=${p.id}`, { method: "DELETE", credentials: "include" });
+      const res = await apiFetch(`/admin_products.php?id=${p.id}`, { method: "DELETE", credentials: "include" });
       if (!res.ok) throw new Error("Request failed");
       load();
     } catch {
@@ -198,13 +198,13 @@ function ProductFormView({ productId, onSaved, onCancel }) {
   const [uploadError, setUploadError] = useState("");
 
   useEffect(() => {
-    fetch(`${API_BASE}/admin_categories.php`, { credentials: "include" })
+    apiFetch(`/admin_categories.php`, { credentials: "include" })
       .then((res) => res.json()).then(setCategories).catch(() => {});
   }, []);
 
   useEffect(() => {
     if (!isEditing) return;
-    fetch(`${API_BASE}/admin_products.php?id=${productId}`, { credentials: "include" })
+    apiFetch(`/admin_products.php?id=${productId}`, { credentials: "include" })
       .then((res) => { if (!res.ok) throw new Error("Request failed"); return res.json(); })
       .then((p) => {
         setForm({
@@ -235,7 +235,7 @@ function ProductFormView({ productId, onSaved, onCancel }) {
     setError("");
     try {
       const payload = { ...form, subcategory_id: form.subcategory_id || null };
-      const res = await fetch(`${API_BASE}/admin_products.php${isEditing ? `?id=${productId}` : ""}`, {
+      const res = await apiFetch(`/admin_products.php${isEditing ? `?id=${productId}` : ""}`, {
         method: isEditing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -258,7 +258,7 @@ function ProductFormView({ productId, onSaved, onCancel }) {
     formData.append("product_id", productId);
     Array.from(files).forEach((f) => formData.append("image[]", f));
     try {
-      const res = await fetch(`${API_BASE}/admin_product_images.php`, { method: "POST", credentials: "include", body: formData });
+      const res = await apiFetch(`/admin_product_images.php`, { method: "POST", credentials: "include", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
       setImages((prev) => [...prev, ...data.uploaded]);
@@ -268,7 +268,7 @@ function ProductFormView({ productId, onSaved, onCancel }) {
   };
 
   const setPrimary = async (imgId) => {
-    await fetch(`${API_BASE}/admin_product_images.php?id=${imgId}`, {
+    await apiFetch(`/admin_product_images.php?id=${imgId}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "include",
       body: JSON.stringify({ is_primary: true }),
     });
@@ -276,7 +276,7 @@ function ProductFormView({ productId, onSaved, onCancel }) {
   };
 
   const deleteImage = async (imgId) => {
-    await fetch(`${API_BASE}/admin_product_images.php?id=${imgId}`, { method: "DELETE", credentials: "include" });
+    await apiFetch(`/admin_product_images.php?id=${imgId}`, { method: "DELETE", credentials: "include" });
     setImages((prev) => prev.filter((im) => im.id !== imgId));
   };
 
@@ -398,7 +398,7 @@ function CategoriesView() {
 
   const load = () => {
     setLoading(true);
-    fetch(`${API_BASE}/admin_categories.php`, { credentials: "include" })
+    apiFetch(`/admin_categories.php`, { credentials: "include" })
       .then((res) => res.json()).then(setCategories).catch(() => setError("Couldn't load categories."))
       .finally(() => setLoading(false));
   };
@@ -407,7 +407,7 @@ function CategoriesView() {
   const addCategory = async (e) => {
     e.preventDefault();
     if (!newCategory.trim()) return;
-    await fetch(`${API_BASE}/admin_categories.php`, {
+    await apiFetch(`/admin_categories.php`, {
       method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
       body: JSON.stringify({ name: newCategory.trim() }),
     });
@@ -418,7 +418,7 @@ function CategoriesView() {
   const addSubcategory = async (categoryId) => {
     const name = (newSubcat[categoryId] || "").trim();
     if (!name) return;
-    await fetch(`${API_BASE}/admin_categories.php`, {
+    await apiFetch(`/admin_categories.php`, {
       method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
       body: JSON.stringify({ name, category_id: categoryId }),
     });
@@ -428,7 +428,7 @@ function CategoriesView() {
 
   const deleteCategory = async (id) => {
     if (!window.confirm("Delete this category? This fails safely if products still use it.")) return;
-    const res = await fetch(`${API_BASE}/admin_categories.php?id=${id}`, { method: "DELETE", credentials: "include" });
+    const res = await apiFetch(`/admin_categories.php?id=${id}`, { method: "DELETE", credentials: "include" });
     const data = await res.json();
     if (!res.ok) { alert(data.error); return; }
     load();
@@ -436,7 +436,7 @@ function CategoriesView() {
 
   const deleteSubcategory = async (id) => {
     if (!window.confirm("Delete this subcategory?")) return;
-    await fetch(`${API_BASE}/admin_categories.php?subcategory_id=${id}`, { method: "DELETE", credentials: "include" });
+    await apiFetch(`/admin_categories.php?subcategory_id=${id}`, { method: "DELETE", credentials: "include" });
     load();
   };
 
@@ -489,7 +489,7 @@ export default function AdminPanel({ onExit }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_BASE}/me.php`, { credentials: "include" })
+    apiFetch(`/me.php`, { credentials: "include" })
       .then(async (res) => {
         if (!res.ok) { setAuthState("denied"); return; }
         const data = await res.json();
@@ -501,7 +501,7 @@ export default function AdminPanel({ onExit }) {
   }, []);
 
   const handleLogout = () => {
-    fetch(`${API_BASE}/logout.php`, { method: "POST", credentials: "include" }).finally(() => onExit && onExit());
+    apiFetch(`/logout.php`, { method: "POST", credentials: "include" }).finally(() => onExit && onExit());
   };
 
   if (authState === "checking") {

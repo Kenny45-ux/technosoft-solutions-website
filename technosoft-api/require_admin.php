@@ -7,7 +7,8 @@
 // A logged-out visitor, or a logged-in customer, gets a 401/403 here before
 // any of the endpoint's real logic runs.
 
-session_start();
+require_once __DIR__ . "/auth.php";
+startSession();
 
 if (empty($_SESSION['user_id'])) {
     http_response_code(401);

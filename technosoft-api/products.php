@@ -14,27 +14,14 @@
 
 require "cors.php";
 require "db.php";
+require "pricing.php";
 
 $method = $_SERVER['REQUEST_METHOD'];
-
-function hasAdminColumns(PDO $pdo): bool {
-    static $result = null;
-    if ($result !== null) return $result;
-    try {
-        $pdo->query("SELECT status, promo_start, promo_end FROM products LIMIT 1");
-        $result = true;
-    } catch (PDOException $e) {
-        $result = false;
-    }
-    return $result;
-}
 
 if ($method === 'GET') {
     $migrated = hasAdminColumns($pdo);
 
-    $discountExpr = $migrated
-        ? "CASE WHEN p.promo_end IS NOT NULL AND p.promo_end < CURDATE() THEN 0 ELSE p.discount_percent END"
-        : "p.discount_percent";
+    $discountExpr = activeDiscountSql($pdo);
 
     $baseSql = "
         SELECT p.id, p.sku, p.name, p.brand, p.description,
